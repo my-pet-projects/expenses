@@ -10,7 +10,6 @@ import { TRPCReactProvider } from "~/trpc/react";
 export const metadata: Metadata = {
   title: "Expenses",
   description: "Personal expense tracker",
-  icons: [{ rel: "icon", url: "/favicon.ico" }],
 };
 
 const geist = Geist({
@@ -24,7 +23,7 @@ export default function RootLayout({
   return (
     <ClerkProvider appearance={dark}>
       <html lang="en" className={`${geist.variable} dark`}>
-        <body>
+        <body suppressHydrationWarning>
           <TRPCReactProvider>{children}</TRPCReactProvider>
         </body>
       </html>
