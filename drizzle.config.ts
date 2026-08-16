@@ -9,5 +9,5 @@ export default {
     url: env.EXPENSES_DATABASE_URL,
     authToken: env.EXPENSES_DATABASE_TOKEN,
   },
-  tablesFilter: ["expenses_*"],
+  tablesFilter: ["transactions", "imports"],
 } satisfies Config;

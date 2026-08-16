@@ -122,8 +122,11 @@
 }
 
 @layer base {
-  * {
+  *:not(svg):not(svg *) {
     @apply border-border outline-ring/50;
+  }
+  svg, svg * {
+    outline: none;
   }
   body {
     @apply bg-background text-foreground;

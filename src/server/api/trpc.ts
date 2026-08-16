@@ -4,6 +4,7 @@ import superjson from "superjson";
 import { ZodError } from "zod";
 
 import { db } from "~/server/db";
+import { trpcLogger } from "~/lib/logger";
 
 export const createTRPCContext = async (opts: { headers: Headers }) => {
   const { userId } = await auth();
@@ -28,19 +29,19 @@ const t = initTRPC.context<typeof createTRPCContext>().create({
   },
 });
 
-export const createCallerFactory = t.createCallerFactory;
 export const createTRPCRouter = t.router;
 
-const timingMiddleware = t.middleware(async ({ next, path }) => {
+const timingMiddleware = t.middleware(async ({ next, path, type }) => {
   const start = Date.now();
+  const result = await next();
+  const durationMs = Date.now() - start;
 
-  if (t._config.isDev) {
-    const waitMs = Math.floor(Math.random() * 400) + 100;
-    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  if (result.ok) {
+    trpcLogger.info({ path, type, durationMs }, "trpc ok");
+  } else {
+    trpcLogger.error({ path, type, durationMs, code: result.error.code }, "trpc error");
   }
 
-  const result = await next();
-  console.log(`[TRPC] ${path} took ${Date.now() - start}ms to execute`);
   return result;
 });
 
@@ -51,7 +52,4 @@ const authMiddleware = t.middleware(({ ctx, next }) => {
   return next({ ctx: { ...ctx, userId: ctx.userId } });
 });
 
-export const publicProcedure = t.procedure.use(timingMiddleware);
-export const protectedProcedure = t.procedure
-  .use(timingMiddleware)
-  .use(authMiddleware);
+export const protectedProcedure = t.procedure.use(timingMiddleware).use(authMiddleware);

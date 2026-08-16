@@ -1,8 +1,13 @@
+import { auth } from "@clerk/nextjs/server";
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Wallet } from "lucide-react";
 import { buttonVariants } from "~/components/ui/button";
 
-export default function Home() {
+export default async function Home() {
+  const { userId } = await auth();
+  if (userId) redirect("/dashboard");
+
   return (
     <main className="flex min-h-screen flex-col bg-background">
       <header className="border-b">
@@ -22,7 +27,9 @@ export default function Home() {
           <Wallet className="h-8 w-8 text-primary" />
         </div>
         <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
-          Your finances,<br />under control
+          Your finances,
+          <br />
+          under control
         </h1>
         <p className="mt-4 max-w-md text-muted-foreground">
           Track expenses, monitor income, and understand where your money goes — all in one place.
