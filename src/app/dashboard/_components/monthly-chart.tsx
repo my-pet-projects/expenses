@@ -33,7 +33,7 @@ import { formatMoney, formatMonthShort } from "~/lib/format-money";
 
 const chartConfig = {
   incomeCents: { label: "Income", color: "#10b981" },
-  spentCents:  { label: "Expenses", color: "#f87171" },
+  spentCents: { label: "Expenses", color: "#f87171" },
 } satisfies ChartConfig;
 
 const incomeColor = chartConfig.incomeCents.color;
@@ -48,11 +48,28 @@ export function MonthlyChart({ selectedMonth, onMonthSelect }: Props) {
   const { data, isLoading } = api.transaction.getMonthlyTrend.useQuery({ months: 12 });
   const [activeCurrency, setActiveCurrency] = useState<string | null>(null);
 
+  const currencyData =
+    (activeCurrency ? data?.find((d) => d.currency === activeCurrency) : null) ?? data?.[0];
+  const chartData = useMemo(
+    () =>
+      currencyData?.months.map((d) => ({
+        month: d.month,
+        label: formatMonthShort(d.month),
+        incomeCents: d.incomeCents,
+        spentCents: d.spentCents,
+      })) ?? [],
+    [currencyData],
+  );
+
   if (isLoading) {
     return (
       <Card>
-        <CardHeader><CardTitle className="text-base font-semibold">Monthly overview</CardTitle></CardHeader>
-        <CardContent><Skeleton className="h-52 w-full" /></CardContent>
+        <CardHeader>
+          <CardTitle className="text-base font-semibold">Monthly overview</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Skeleton className="h-52 w-full" />
+        </CardContent>
       </Card>
     );
   }
@@ -60,25 +77,17 @@ export function MonthlyChart({ selectedMonth, onMonthSelect }: Props) {
   if (!data || data.length === 0) {
     return (
       <Card>
-        <CardHeader><CardTitle className="text-base font-semibold">Monthly overview</CardTitle></CardHeader>
-        <CardContent><p className="py-10 text-center text-sm text-muted-foreground">No data yet.</p></CardContent>
+        <CardHeader>
+          <CardTitle className="text-base font-semibold">Monthly overview</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-muted-foreground py-10 text-center text-sm">No data yet.</p>
+        </CardContent>
       </Card>
     );
   }
 
-  const currencyData = (activeCurrency ? data.find((d) => d.currency === activeCurrency) : null) ?? data[0]!;
-  const currency = currencyData.currency;
-
-  const chartData = useMemo(
-    () =>
-      currencyData.months.map((d) => ({
-        month: d.month,
-        label: formatMonthShort(d.month),
-        incomeCents: d.incomeCents,
-        spentCents: d.spentCents,
-      })),
-    [currencyData],
-  );
+  const currency = currencyData!.currency;
 
   function handleBarClick(entry: BarRectangleItem) {
     const month = (entry as BarRectangleItem & { month?: string }).month;
@@ -93,7 +102,7 @@ export function MonthlyChart({ selectedMonth, onMonthSelect }: Props) {
           <CardTitle className="text-base font-semibold">
             Monthly overview
             {selectedMonth && (
-              <span className="ml-2 text-sm font-normal text-muted-foreground">
+              <span className="text-muted-foreground ml-2 text-sm font-normal">
                 — click bar again to deselect
               </span>
             )}
@@ -118,12 +127,7 @@ export function MonthlyChart({ selectedMonth, onMonthSelect }: Props) {
         <ChartContainer config={chartConfig} className="h-52 w-full">
           <BarChart data={chartData} barCategoryGap="30%" barGap={3}>
             <CartesianGrid vertical={false} strokeDasharray="3 3" />
-            <XAxis
-              dataKey="label"
-              tickLine={false}
-              axisLine={false}
-              tick={{ fontSize: 11 }}
-            />
+            <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
             <YAxis
               tickLine={false}
               axisLine={false}
@@ -149,8 +153,16 @@ export function MonthlyChart({ selectedMonth, onMonthSelect }: Props) {
             <ChartLegend content={<ChartLegendContent />} />
             {(
               [
-                { dataKey: "incomeCents" as const, baseColor: incomeColor, selectedStroke: "#059669" },
-                { dataKey: "spentCents" as const, baseColor: expenseColor, selectedStroke: "#ef4444" },
+                {
+                  dataKey: "incomeCents" as const,
+                  baseColor: incomeColor,
+                  selectedStroke: "#059669",
+                },
+                {
+                  dataKey: "spentCents" as const,
+                  baseColor: expenseColor,
+                  selectedStroke: "#ef4444",
+                },
               ] as const
             ).map(({ dataKey, baseColor, selectedStroke }) => (
               <Bar
@@ -166,9 +178,11 @@ export function MonthlyChart({ selectedMonth, onMonthSelect }: Props) {
                 {chartData.map((entry) => (
                   <Cell
                     key={entry.month}
-                    fill={selectedMonth && selectedMonth !== entry.month
-                      ? `color-mix(in oklch, ${baseColor} 35%, transparent)`
-                      : baseColor}
+                    fill={
+                      selectedMonth && selectedMonth !== entry.month
+                        ? `color-mix(in oklch, ${baseColor} 35%, transparent)`
+                        : baseColor
+                    }
                     stroke={selectedMonth === entry.month ? selectedStroke : "none"}
                     strokeWidth={selectedMonth === entry.month ? 2 : 0}
                   />

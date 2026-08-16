@@ -24,19 +24,22 @@ function KpiRow({
   count,
   countLabel,
   colorClass,
-  suffix,
 }: {
   value: string;
   count: number;
   countLabel: string;
   colorClass?: string;
-  suffix?: ReactNode;
 }) {
   return (
     <div>
-      <p className={`text-3xl font-bold tracking-tight tabular-nums${colorClass ? ` ${colorClass}` : ""}`}>{value}</p>
-      <p className="mt-0.5 text-xs text-muted-foreground">
-        {count} {countLabel}{count !== 1 ? "s" : ""}{suffix}
+      <p
+        className={`text-3xl font-bold tracking-tight tabular-nums${colorClass ? ` ${colorClass}` : ""}`}
+      >
+        {value}
+      </p>
+      <p className="text-muted-foreground mt-0.5 text-xs">
+        {count} {countLabel}
+        {count !== 1 ? "s" : ""}
       </p>
     </div>
   );
@@ -46,7 +49,7 @@ function KpiCard({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Card>
       <CardContent className="pt-5 pb-5">
-        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</p>
+        <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{title}</p>
         <div className="mt-3 space-y-1.5">{children}</div>
       </CardContent>
     </Card>
@@ -55,7 +58,11 @@ function KpiCard({ title, children }: { title: string; children: ReactNode }) {
 
 function KpiCards({ selectedMonth }: { selectedMonth: string | null }) {
   const { year, month } = parseYearMonth(selectedMonth);
-  const { data: summary, isLoading } = api.transaction.getMonthlySummary.useQuery({ year, month });
+  const {
+    data: summary,
+    isLoading,
+    isError,
+  } = api.transaction.getMonthlySummary.useQuery({ year, month });
   const label = formatMonthFromParts(year, month);
 
   if (isLoading) {
@@ -74,10 +81,23 @@ function KpiCards({ selectedMonth }: { selectedMonth: string | null }) {
     );
   }
 
+  if (isError) {
+    return (
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        {["Income", "Spent", "Net"].map((title) => (
+          <Card key={title}>
+            <CardContent className="pt-5 pb-5">
+              <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{`${title} · ${label}`}</p>
+              <p className="text-destructive mt-3 text-sm">Failed to load</p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    );
+  }
+
   const rows = summary ?? [];
   const empty = <p className="text-3xl font-bold">—</p>;
-  const currencySuffix = (currency: string) =>
-    rows.length > 1 ? <span className="ml-1 font-medium text-foreground/60">{currency}</span> : null;
 
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -90,7 +110,6 @@ function KpiCards({ selectedMonth }: { selectedMonth: string | null }) {
                 value={formatMoney(incomeCents, currency)}
                 count={incomeCount}
                 countLabel="credit"
-                suffix={currencySuffix(currency)}
               />
             ))}
       </KpiCard>
@@ -104,7 +123,6 @@ function KpiCards({ selectedMonth }: { selectedMonth: string | null }) {
                 value={formatMoney(Math.abs(spentCents), currency)}
                 count={spentCount}
                 countLabel="debit"
-                suffix={currencySuffix(currency)}
               />
             ))}
       </KpiCard>
@@ -122,7 +140,6 @@ function KpiCards({ selectedMonth }: { selectedMonth: string | null }) {
                   count={total}
                   countLabel="transaction"
                   colorClass={net >= 0 ? "text-emerald-500" : "text-red-500"}
-                  suffix={currencySuffix(currency)}
                 />
               );
             })}
@@ -150,7 +167,10 @@ export function DashboardClient() {
         </CardHeader>
         <CardContent>
           <ErrorBoundary>
-            <TransactionTable selectedMonth={selectedMonth} onClearMonth={() => setSelectedMonth(null)} />
+            <TransactionTable
+              selectedMonth={selectedMonth}
+              onClearMonth={() => setSelectedMonth(null)}
+            />
           </ErrorBoundary>
         </CardContent>
       </Card>

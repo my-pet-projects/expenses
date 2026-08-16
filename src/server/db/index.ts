@@ -16,5 +16,7 @@ export const client =
   });
 if (env.NODE_ENV !== "production") globalForDb.client = client;
 
+void client.execute("PRAGMA foreign_keys = ON");
+
 export const db = drizzle(client, { schema });
 export type DB = typeof db;

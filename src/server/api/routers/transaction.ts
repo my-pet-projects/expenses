@@ -23,7 +23,10 @@ const importedTransactionSchema = z.object({
   description: z.string().max(2000),
   bankRef: z.string().max(256),
   cardNumber: z.string().max(32),
-  amountMinorUnits: z.number().int().refine((n) => n !== 0, "Amount must be non-zero"),
+  amountMinorUnits: z
+    .number()
+    .int()
+    .refine((n) => n !== 0, "Amount must be non-zero"),
   currency: z.string().length(3),
 });
 
@@ -82,26 +85,28 @@ async function insertTransactions(
   const skipped = parsed.length - toInsert.length;
 
   try {
-    const [importRow] = await ctx.db
-      .insert(imports)
-      .values({
-        userId: ctx.userId,
-        fileName: meta.fileName ?? null,
-        format: meta.format,
-        importedCount: toInsert.length,
-        skippedCount: skipped,
-      })
-      .returning({ id: imports.id });
+    await ctx.db.transaction(async (tx) => {
+      const [importRow] = await tx
+        .insert(imports)
+        .values({
+          userId: ctx.userId,
+          fileName: meta.fileName ?? null,
+          format: meta.format,
+          importedCount: toInsert.length,
+          skippedCount: skipped,
+        })
+        .returning({ id: imports.id });
 
-    importId = importRow?.id ?? 0;
+      importId = importRow?.id ?? 0;
 
-    if (toInsert.length > 0) {
-      const chunks: ImportedTransaction[][] = [];
-      for (let i = 0; i < toInsert.length; i += CHUNK_SIZE) chunks.push(toInsert.slice(i, i + CHUNK_SIZE));
-      await Promise.all(
-        chunks.map(async (chunk, idx) => {
+      if (toInsert.length > 0) {
+        const chunks: ImportedTransaction[][] = [];
+        for (let i = 0; i < toInsert.length; i += CHUNK_SIZE)
+          chunks.push(toInsert.slice(i, i + CHUNK_SIZE));
+        for (let idx = 0; idx < chunks.length; idx++) {
+          const chunk = chunks[idx]!;
           const t0 = Date.now();
-          await ctx.db.insert(transactions).values(
+          await tx.insert(transactions).values(
             chunk.map((t) => ({
               userId: ctx.userId,
               importId: importId || null,
@@ -116,10 +121,13 @@ async function insertTransactions(
               currency: t.currency,
             })),
           );
-          dbLogger.debug({ batch: idx + 1, rows: chunk.length, durationMs: Date.now() - t0 }, "insert batch");
-        }),
-      );
-    }
+          dbLogger.debug(
+            { batch: idx + 1, rows: chunk.length, durationMs: Date.now() - t0 },
+            "insert batch",
+          );
+        }
+      }
+    });
   } catch (err) {
     dbLogger.error({ err, toInsertCount: toInsert.length }, "batch insert failed");
     throw new TRPCError({
@@ -128,7 +136,10 @@ async function insertTransactions(
     });
   }
 
-  csvLogger.info({ imported: toInsert.length, skipped, duplicateInBatch, importId }, "import complete");
+  csvLogger.info(
+    { imported: toInsert.length, skipped, duplicateInBatch, importId },
+    "import complete",
+  );
 
   return { importId, imported: toInsert.length, skipped, duplicateInBatch };
 }
@@ -202,8 +213,14 @@ export const transactionRouter = createTRPCRouter({
           throw new TRPCError({ code: "NOT_FOUND", message: "Import not found" });
         }
 
-        await ctx.db.delete(transactions).where(eq(transactions.importId, input.importId));
-        await ctx.db.delete(imports).where(eq(imports.id, input.importId));
+        await ctx.db.transaction(async (tx) => {
+          await tx
+            .delete(transactions)
+            .where(
+              and(eq(transactions.importId, input.importId), eq(transactions.userId, ctx.userId)),
+            );
+          await tx.delete(imports).where(eq(imports.id, input.importId));
+        });
 
         return { deleted: true };
       } catch (err) {
@@ -244,7 +261,10 @@ export const transactionRouter = createTRPCRouter({
         return rows;
       } catch (err) {
         dbLogger.error({ err }, "getRecent failed");
-        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Failed to fetch transactions" });
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to fetch transactions",
+        });
       }
     }),
 
@@ -256,7 +276,10 @@ export const transactionRouter = createTRPCRouter({
         search: z.string().max(200).optional(),
         account: z.string().optional(),
         type: z.enum(["all", "income", "expense"]).default("all"),
-        month: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+        month: z
+          .string()
+          .regex(/^\d{4}-\d{2}$/)
+          .optional(),
       }),
     )
     .query(async ({ ctx, input }) => {
@@ -302,7 +325,10 @@ export const transactionRouter = createTRPCRouter({
         return { rows, total: total?.value ?? 0 };
       } catch (err) {
         dbLogger.error({ err }, "getAll failed");
-        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Failed to fetch transactions" });
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to fetch transactions",
+        });
       }
     }),
 
@@ -324,9 +350,11 @@ export const transactionRouter = createTRPCRouter({
     .input(z.object({ months: z.number().min(1).max(60).default(12) }))
     .query(async ({ ctx, input }) => {
       try {
-        const cutoff = new Date();
-        cutoff.setMonth(cutoff.getMonth() - input.months);
-        const cutoffStr = cutoff.toISOString().slice(0, 7) + "-01";
+        const now = new Date();
+        const totalMonths = now.getFullYear() * 12 + now.getMonth() - input.months;
+        const cutoffYear = Math.floor(totalMonths / 12);
+        const cutoffMonth = (totalMonths % 12) + 1;
+        const cutoffStr = `${cutoffYear}-${String(cutoffMonth).padStart(2, "0")}-01`;
 
         const rows = await ctx.db
           .select({
@@ -340,7 +368,10 @@ export const transactionRouter = createTRPCRouter({
           .groupBy(sql`substr(${transactions.bookingDate}, 1, 7)`, transactions.currency)
           .orderBy(sql`substr(${transactions.bookingDate}, 1, 7)`);
 
-        const byCurrency = new Map<string, { month: string; incomeCents: number; spentCents: number }[]>();
+        const byCurrency = new Map<
+          string,
+          { month: string; incomeCents: number; spentCents: number }[]
+        >();
         for (const row of rows) {
           if (!byCurrency.has(row.currency)) byCurrency.set(row.currency, []);
           byCurrency.get(row.currency)!.push({
@@ -355,7 +386,10 @@ export const transactionRouter = createTRPCRouter({
           .map(([currency, months]) => ({ currency, months }));
       } catch (err) {
         dbLogger.error({ err }, "getMonthlyTrend failed");
-        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Failed to fetch monthly trend" });
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to fetch monthly trend",
+        });
       }
     }),
 
@@ -389,7 +423,10 @@ export const transactionRouter = createTRPCRouter({
           )
           .groupBy(transactions.currency);
 
-        dbLogger.debug({ durationMs: Date.now() - t0, currencies: rows.length }, "getMonthlySummary");
+        dbLogger.debug(
+          { durationMs: Date.now() - t0, currencies: rows.length },
+          "getMonthlySummary",
+        );
 
         return rows
           .map((row) => ({
@@ -402,7 +439,10 @@ export const transactionRouter = createTRPCRouter({
           .sort((a, b) => a.currency.localeCompare(b.currency));
       } catch (err) {
         dbLogger.error({ err }, "getMonthlySummary failed");
-        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Failed to fetch monthly summary" });
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to fetch monthly summary",
+        });
       }
     }),
 });
